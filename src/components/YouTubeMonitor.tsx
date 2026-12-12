@@ -4,6 +4,7 @@ import React, {
   useImperativeHandle,
   useRef,
 } from "react";
+import { createPortal } from "react-dom";
 
 interface YTPlayerInstance {
   loadVideoById: (videoId: string) => void;
@@ -205,6 +206,8 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
     const watchStateRef = useRef<"playing" | "paused" | null>(null);
     const lastWatchVolumeRef = useRef<number>(-1);
     const lastWatchVolumeAtRef = useRef<number>(0);
+    const shouldAutoPlayRef = useRef(false);
+    const cuedRetryCountRef = useRef(0);
 
     const callbacksRef = useRef({
       onPlaying,
@@ -234,13 +237,15 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
       clearWatchdog();
       const isDesktop = Boolean(getDesktopWatchBridge());
       const nudgeDelay = isDesktop ? 1400 : 2100;
-      const timeoutDelay = isDesktop ? 4500 : 7500;
-      const bufferingGraceDelay = isDesktop ? 3500 : 6000;
+      const timeoutDelay = isDesktop ? 4500 : 8000;
+      const bufferingGraceDelay = isDesktop ? 4000 : 8000;
 
       nudgeTimerRef.current = window.setTimeout(() => {
         try {
+          if (!shouldAutoPlayRef.current) return;
           const state = player.getPlayerState();
-          if (state !== 1) {
+          // Never interrupt active buffering (3) or playing (1)
+          if (state !== 1 && state !== 3) {
             player.unMute();
             player.playVideo();
           }
@@ -251,11 +256,13 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
 
       watchdogTimerRef.current = window.setTimeout(() => {
         try {
+          if (!shouldAutoPlayRef.current) return;
           const state = player.getPlayerState();
           if (state === 3) {
-            // Still buffering — grant one extra grace window before treating as stalled
+            // Still buffering — grant one generous grace window before treating as stalled
             watchdogTimerRef.current = window.setTimeout(() => {
               try {
+                if (!shouldAutoPlayRef.current) return;
                 const lateState = player.getPlayerState();
                 if (lateState !== 1 && lateState !== 2) {
                   callbacksRef.current.onError?.(150);
@@ -279,7 +286,7 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
                 } catch {
                   callbacksRef.current.onError?.(150);
                 }
-              }, 3000);
+              }, 3500);
               return;
             }
             callbacksRef.current.onError?.(150);
@@ -346,6 +353,8 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
                 if (pendingVideoRef.current) {
                   const pending = pendingVideoRef.current;
                   pendingVideoRef.current = null;
+                  shouldAutoPlayRef.current = true;
+                  cuedRetryCountRef.current = 0;
                   event.target.unMute();
                   event.target.setVolume(
                     Math.round(Math.max(0, Math.min(1, pending.volume)) * 100),
@@ -356,20 +365,35 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
               },
               onStateChange: (event) => {
                 if (disposed) return;
-                // 0 = ENDED, 1 = PLAYING, 2 = PAUSED
+                // -1 = UNSTARTED, 0 = ENDED, 1 = PLAYING, 2 = PAUSED, 3 = BUFFERING, 5 = CUED
                 if (event.data === 1) {
+                  cuedRetryCountRef.current = 0;
                   clearWatchdog();
                   callbacksRef.current.onPlaying?.();
+                } else if (event.data === 5) {
+                  // Auto-start immediately if Chromium/YouTube landed in CUED after an idle break
+                  if (shouldAutoPlayRef.current && cuedRetryCountRef.current < 3) {
+                    cuedRetryCountRef.current += 1;
+                    try {
+                      event.target.unMute();
+                      event.target.playVideo();
+                    } catch {
+                      // Ignore
+                    }
+                  }
                 } else if (event.data === 2) {
                   clearWatchdog();
                   callbacksRef.current.onPaused?.();
                 } else if (event.data === 0) {
+                  shouldAutoPlayRef.current = false;
+                  cuedRetryCountRef.current = 0;
                   clearWatchdog();
                   callbacksRef.current.onEnded?.();
                 }
               },
               onError: (event) => {
                 if (disposed) return;
+                shouldAutoPlayRef.current = false;
                 clearWatchdog();
                 callbacksRef.current.onError?.(event.data);
               },
@@ -495,6 +519,8 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
         },
         loadAndPlay: (nextVideoId: string, volume0To1: number) => {
           if (!nextVideoId || !/^[A-Za-z0-9_-]{11}$/.test(nextVideoId)) return;
+          shouldAutoPlayRef.current = true;
+          cuedRetryCountRef.current = 0;
           if (modeRef.current === "desktop-watch") {
             modeRef.current = "iframe";
             watchActiveVideoIdRef.current = null;
@@ -518,6 +544,7 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
           }
         },
         play: () => {
+          shouldAutoPlayRef.current = true;
           if (modeRef.current === "desktop-watch") {
             void getDesktopWatchBridge()?.play();
             return;
@@ -530,6 +557,7 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
           }
         },
         pause: () => {
+          shouldAutoPlayRef.current = false;
           clearWatchdog();
           if (modeRef.current === "desktop-watch") {
             void getDesktopWatchBridge()?.pause();
@@ -542,6 +570,8 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
           }
         },
         stop: () => {
+          shouldAutoPlayRef.current = false;
+          cuedRetryCountRef.current = 0;
           pendingVideoRef.current = null;
           clearWatchdog();
           if (modeRef.current === "desktop-watch") {
@@ -633,15 +663,20 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
       [],
     );
 
-    // Keep a >=200x200 painted, non-zero-alpha container above fullscreen overlays so Chromium never culls or pauses the YouTube iframe
-    return (
+    // Portal a >=200x200 painted, >=0.015-alpha container above fullscreen modals so Chromium never culls or pauses the YouTube iframe
+    const monitorNode = (
       <div
         aria-hidden="true"
-        className="fixed bottom-0 right-0 w-[240px] h-[200px] opacity-[0.005] pointer-events-none select-none overflow-hidden z-[60]"
+        className="fixed bottom-0 right-0 w-[240px] h-[200px] opacity-[0.015] pointer-events-none select-none overflow-hidden z-[80]"
       >
-        <div ref={hostRef} className="w-full h-full" />
+        <div ref={hostRef} className="w-full h-full pointer-events-none" />
       </div>
     );
+
+    if (typeof document !== "undefined" && document.body) {
+      return createPortal(monitorNode, document.body);
+    }
+    return monitorNode;
   },
 );
 

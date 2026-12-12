@@ -642,6 +642,7 @@ export default function PopStudio() {
   const indexRef = useRef<number>(currentIndex);
   const phaseRef = useRef<PlaybackPhase>(phase);
   const activeTrackEngineRef = useRef<"audio" | "youtube">("audio");
+  const activeYoutubeIdRef = useRef<string | null>(activeYoutubeId);
   const activeYoutubeCandidateIdxRef = useRef<number>(0);
   const ytLiveVolumeRef = useRef<number>(1);
   const ytLoudnessTrimRef = useRef<number>(YOUTUBE_NOMINAL_VOLUME);
@@ -741,6 +742,7 @@ export default function PopStudio() {
   studioSettingsRef.current = studioSettings;
   indexRef.current = currentIndex;
   phaseRef.current = phase;
+  activeYoutubeIdRef.current = activeYoutubeId;
   breakKindRef.current = breakKind;
   showNameRef.current = effectiveShowName;
   modeRef.current = banterMode;
@@ -1180,13 +1182,16 @@ export default function PopStudio() {
           setYtLiveVolume(ytLiveVolumeRef.current);
         }
 
-        // Stall watchdog: detect frozen YouTube playback (e.g. compositor/fullscreen throttle) and nudge or fail over
+        // Stall watchdog: detect frozen YouTube playback without interrupting legitimate buffering
         const ytState = yt?.getPlayerState() ?? -1;
         const activeTrackId = tracksRef.current[indexRef.current]?.id ?? null;
+        const stallTrackKey = activeTrackId
+          ? `${activeTrackId}::${activeYoutubeIdRef.current ?? "yt"}`
+          : null;
         const stallWatch = playbackStallWatchRef.current;
-        if (stallWatch.engine !== "youtube" || stallWatch.trackId !== activeTrackId) {
+        if (stallWatch.engine !== "youtube" || stallWatch.trackId !== stallTrackKey) {
           stallWatch.engine = "youtube";
-          stallWatch.trackId = activeTrackId;
+          stallWatch.trackId = stallTrackKey;
           stallWatch.lastTime = t;
           stallWatch.lastProgressAtMs = nowMs;
           stallWatch.nudged = false;
@@ -1203,14 +1208,18 @@ export default function PopStudio() {
           !stallWatch.fallbackTriggered
         ) {
           const stalledForMs = nowMs - stallWatch.lastProgressAtMs;
-          const fallbackDelayMs = t < 0.05 ? 8200 : 6500;
-          if (stalledForMs >= 3200 && !stallWatch.nudged) {
+          const isBuffering = ytState === 3;
+          const fallbackDelayMs = isBuffering
+            ? t < 0.05
+              ? 14000
+              : 13000
+            : t < 0.05
+              ? 8500
+              : 7200;
+          if (!isBuffering && ytState !== 1 && stalledForMs >= 2200 && !stallWatch.nudged) {
             stallWatch.nudged = true;
             yt?.play();
-            if (t > 0.25 && ytState === 3) {
-              yt?.seekTo(t);
-            }
-          } else if (stalledForMs >= fallbackDelayMs && stallWatch.nudged) {
+          } else if (stalledForMs >= fallbackDelayMs) {
             stallWatch.fallbackTriggered = true;
             void handleYoutubeErrorRef.current();
           }
@@ -1283,15 +1292,10 @@ export default function PopStudio() {
         if (stalledForMs >= 3200 && !stallWatch.nudged) {
           stallWatch.nudged = true;
           ensureBroadcastAudioBus(audio)?.resume();
-          if (audioTime > 0.25 && audio.readyState >= 2) {
-            try {
-              audio.currentTime = audioTime;
-            } catch {
-              // Ignore seek errors on streaming source
-            }
+          if (audio.paused) {
+            void audio.play().catch(() => {});
           }
-          void audio.play().catch(() => {});
-        } else if (stalledForMs >= 7500 && stallWatch.nudged) {
+        } else if (stalledForMs >= 8500 && stallWatch.nudged) {
           stallWatch.fallbackTriggered = true;
           handleAudioErrorRef.current();
         }
@@ -1949,6 +1953,7 @@ export default function PopStudio() {
       ytMonitorRef.current?.stop();
       activeTrackEngineRef.current = "audio";
       setActiveTrackEngine("audio");
+      activeYoutubeIdRef.current = null;
       setActiveYoutubeId(null);
 
       setCurrentIndex(playableIndex);
@@ -2014,6 +2019,7 @@ export default function PopStudio() {
         sfxEnabledRef.current && studioSettingsRef.current.sfxNeedleEnabled;
 
       try {
+        clearPlaybackRecoveryTimers();
         intendedPlayingRef.current = true;
         await audio.play();
         if (
@@ -2057,6 +2063,7 @@ export default function PopStudio() {
         ytMonitorRef.current?.stop();
         activeTrackEngineRef.current = "audio";
         setActiveTrackEngine("audio");
+        activeYoutubeIdRef.current = null;
         setActiveYoutubeId(null);
         setPhase("idle");
         phaseRef.current = "idle";
@@ -2107,6 +2114,7 @@ export default function PopStudio() {
         activeTrackEngineRef.current = "youtube";
         setActiveTrackEngine("youtube");
         activeYoutubeCandidateIdxRef.current = 0;
+        activeYoutubeIdRef.current = resolvedYoutubeId;
         setActiveYoutubeId(resolvedYoutubeId);
 
         setCurrentIndex(playableIndex);
@@ -2611,6 +2619,7 @@ export default function PopStudio() {
         ytMonitorRef.current?.stop();
         activeTrackEngineRef.current = "audio";
         setActiveTrackEngine("audio");
+        activeYoutubeIdRef.current = null;
         setActiveYoutubeId(null);
 
         const transitionStart = performance.now();
@@ -3249,68 +3258,55 @@ export default function PopStudio() {
       return;
     }
 
-    // Browser or YouTube auto-paused when tab was hidden/unfocused — immediately recover playback
+    // Browser or YouTube auto-paused when switching to fullscreen/background — recover smoothly without prematurely aborting buffering
     if (ytRecoveryTimerRef.current !== null) {
       window.clearTimeout(ytRecoveryTimerRef.current);
       ytRecoveryTimerRef.current = null;
     }
     ytMonitorRef.current?.play();
 
-    ytRecoveryTimerRef.current = window.setTimeout(() => {
-      ytRecoveryTimerRef.current = null;
-      if (
-        !intendedPlayingRef.current ||
-        phaseRef.current !== "playing-track" ||
-        activeTrackEngineRef.current !== "youtube"
-      ) {
-        return;
-      }
-      const state = ytMonitorRef.current?.getPlayerState() ?? -1;
-      if (state === 1 || state === 3) {
-        ytResumeAttemptRef.current = 0;
-        return;
-      }
+    const schedulePauseRecoveryCheck = (delayMs: number) => {
+      ytRecoveryTimerRef.current = window.setTimeout(() => {
+        ytRecoveryTimerRef.current = null;
+        if (
+          !intendedPlayingRef.current ||
+          phaseRef.current !== "playing-track" ||
+          activeTrackEngineRef.current !== "youtube"
+        ) {
+          return;
+        }
+        const state = ytMonitorRef.current?.getPlayerState() ?? -1;
+        if (state === 1) {
+          ytResumeAttemptRef.current = 0;
+          return;
+        }
+        if (state === 3) {
+          // Actively buffering — grant extra time instead of hammering play() or failing over
+          if (ytResumeAttemptRef.current < 3) {
+            ytResumeAttemptRef.current += 1;
+            schedulePauseRecoveryCheck(2200);
+            return;
+          }
+        } else if (ytResumeAttemptRef.current < 3) {
+          ytResumeAttemptRef.current += 1;
+          ytMonitorRef.current?.play();
+          schedulePauseRecoveryCheck(ytResumeAttemptRef.current === 1 ? 1100 : 1700);
+          return;
+        }
 
-      if (ytResumeAttemptRef.current < 2) {
-        ytResumeAttemptRef.current += 1;
-        ytMonitorRef.current?.play();
-        ytRecoveryTimerRef.current = window.setTimeout(() => {
-          ytRecoveryTimerRef.current = null;
-          if (
-            !intendedPlayingRef.current ||
-            phaseRef.current !== "playing-track" ||
-            activeTrackEngineRef.current !== "youtube"
-          ) {
-            return;
-          }
-          const retryState = ytMonitorRef.current?.getPlayerState() ?? -1;
-          if (retryState === 1 || retryState === 3) {
-            ytResumeAttemptRef.current = 0;
-            return;
-          }
-          const track = tracksRef.current[indexRef.current];
-          if (typeof document !== "undefined" && document.hidden && track?.preview) {
-            setNotice(
-              "Switched to background-safe audio stream so music continues while you work.",
-            );
-            void playAudioPreviewOnElement(indexRef.current, track);
-            return;
-          }
-          void handleYoutubeErrorRef.current();
-        }, 1600);
-        return;
-      }
+        const track = tracksRef.current[indexRef.current];
+        if (typeof document !== "undefined" && document.hidden && track?.preview) {
+          setNotice(
+            "Switched to background-safe audio stream so music continues while you work.",
+          );
+          void playAudioPreviewOnElement(indexRef.current, track);
+          return;
+        }
+        void handleYoutubeErrorRef.current();
+      }, delayMs);
+    };
 
-      const track = tracksRef.current[indexRef.current];
-      if (typeof document !== "undefined" && document.hidden && track?.preview) {
-        setNotice(
-          "Switched to background-safe audio stream so music continues while you work.",
-        );
-        void playAudioPreviewOnElement(indexRef.current, track);
-        return;
-      }
-      void handleYoutubeErrorRef.current();
-    }, 350);
+    schedulePauseRecoveryCheck(400);
   }, [clearPlaybackRecoveryTimers, playAudioPreviewOnElement]);
 
   const handleYoutubeEnded = useCallback(() => {
@@ -3381,6 +3377,7 @@ export default function PopStudio() {
       ytLoudnessTrimRef.current = desktopTrim;
       ytLiveVolumeRef.current = initVol;
       setYtLiveVolume(initVol);
+      clearPlaybackRecoveryTimers();
       if (ytMonitorRef.current.loadDesktopWatch(watchVideoId, initVol)) {
         setNotice("Playing full track via Desktop Player.");
         return;
@@ -3394,10 +3391,12 @@ export default function PopStudio() {
     if (nextCandIdx < candidates.length && ytMonitorRef.current) {
       const nextVideoId = candidates[nextCandIdx];
       activeYoutubeCandidateIdxRef.current = nextCandIdx;
+      activeYoutubeIdRef.current = nextVideoId;
       setActiveYoutubeId(nextVideoId);
       const initVol = getInitialYtVolume();
       ytLiveVolumeRef.current = initVol;
       setYtLiveVolume(initVol);
+      clearPlaybackRecoveryTimers();
       ytMonitorRef.current.loadAndPlay(nextVideoId, initVol);
       return;
     }
@@ -3441,6 +3440,7 @@ export default function PopStudio() {
         );
         const firstFresh = freshCandidates[0];
         activeYoutubeCandidateIdxRef.current = candidates.length;
+        activeYoutubeIdRef.current = firstFresh;
         setActiveYoutubeId(firstFresh);
         const canUseDesktop =
           ytMonitorRef.current.canUseDesktopWatchFallback?.() ?? false;
@@ -3453,6 +3453,7 @@ export default function PopStudio() {
         }
         ytLiveVolumeRef.current = initVol;
         setYtLiveVolume(initVol);
+        clearPlaybackRecoveryTimers();
         if (
           canUseDesktop &&
           ytMonitorRef.current.loadDesktopWatch(firstFresh, initVol)
@@ -3479,7 +3480,7 @@ export default function PopStudio() {
     }
 
     handleAudioError();
-  }, [handleAudioError, playAudioPreviewOnElement]);
+  }, [clearPlaybackRecoveryTimers, handleAudioError, playAudioPreviewOnElement]);
   handleYoutubeErrorRef.current = handleYoutubeError;
 
   const handleTogglePlayPause = useCallback(async () => {
@@ -5638,26 +5639,35 @@ export default function PopStudio() {
       if (phaseRef.current === "playing-track") {
         if (activeTrackEngineRef.current === "youtube") {
           const state = ytMonitorRef.current?.getPlayerState() ?? -1;
-          if (state !== 1) {
+          // Only nudge when truly paused/cued/unstarted; never interrupt active buffering (3)
+          if (state !== 1 && state !== 3) {
             ytMonitorRef.current?.play();
           }
         } else if (audio && audio.paused && !audio.ended) {
           void audio.play().catch(() => {});
         }
-      } else if (
-        phaseRef.current === "playing-break" &&
-        audio &&
-        audio.src &&
-        audio.paused &&
-        !audio.ended
-      ) {
-        void audio.play().catch(() => {});
+      } else if (phaseRef.current === "playing-break") {
+        if (
+          typeof window !== "undefined" &&
+          "speechSynthesis" in window &&
+          !speechPausedRef.current &&
+          window.speechSynthesis.paused
+        ) {
+          try {
+            window.speechSynthesis.resume();
+          } catch {
+            // Ignore
+          }
+        }
+        if (audio && audio.src && audio.paused && !audio.ended) {
+          void audio.play().catch(() => {});
+        }
       }
     };
 
     fullscreenVerifyTimersRef.current = [
-      window.setTimeout(verify, 140),
-      window.setTimeout(verify, 600),
+      window.setTimeout(verify, 180),
+      window.setTimeout(verify, 750),
     ];
   }, []);
 

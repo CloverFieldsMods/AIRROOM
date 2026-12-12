@@ -417,7 +417,7 @@ export default function PlayerDeckStage({
             {/* Soft Album-Matched Ambient Aura Glow */}
             <motion.div
               aria-hidden="true"
-              className="absolute inset-4 rounded-full blur-3xl pointer-events-none"
+              className="absolute inset-4 rounded-full blur-3xl transform-gpu pointer-events-none"
               animate={{
                 backgroundColor: glowColor,
                 opacity: isStage
@@ -912,7 +912,7 @@ export default function PlayerDeckStage({
               {/* Ambient Album Glow Behind Cassette */}
               <motion.div
                 aria-hidden="true"
-                className="absolute inset-4 rounded-full blur-3xl pointer-events-none"
+                className="absolute inset-4 rounded-full blur-3xl transform-gpu pointer-events-none"
                 animate={{
                   backgroundColor: glowColor,
                   opacity: isStage
