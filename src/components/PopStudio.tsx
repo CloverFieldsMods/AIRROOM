@@ -5681,6 +5681,7 @@ export default function PopStudio() {
     fullscreenVerifyTimersRef.current = [
       window.setTimeout(verify, 180),
       window.setTimeout(verify, 750),
+      window.setTimeout(verify, 1350),
     ];
   }, []);
 
@@ -6458,34 +6459,34 @@ export default function PopStudio() {
 
   return (
     <div className="min-h-screen bg-[var(--ps-canvas)] text-[var(--ps-ink)] theme-transition flex flex-col relative overflow-x-hidden">
-      {/* Subtle Apple-style Ambient Artwork Wash (skipped while Fullscreen Showcase covers the viewport) */}
+      {/* Lightweight Ambient Color Wash (pure CSS gradients, skipped while Fullscreen Showcase covers the viewport) */}
       {!isFullscreenShowcase && (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 overflow-hidden"
         >
           {studioView === "booth" &&
-            hasArt &&
-            currentTrack?.art &&
-            studioSettings.themePreset === "auto" && (
-              <>
-                <img
-                  src={currentTrack.art}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className={
-                    effectivePalette.isDarkAmbient
-                      ? "absolute inset-0 w-full h-full object-cover scale-125 blur-[72px] transform-gpu saturate-130 opacity-40 transition-opacity duration-700"
-                      : "absolute inset-0 w-full h-full object-cover scale-125 blur-[72px] transform-gpu saturate-120 opacity-24 transition-opacity duration-700"
-                  }
-                />
-                {effectivePalette.isDarkAmbient && (
-                  <div className="absolute inset-0 bg-black/35" />
-                )}
-              </>
-            )}
-          <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[900px] h-[520px] rounded-full bg-[var(--ps-cloud-1)] blur-3xl opacity-75 theme-transition" />
-          <div className="absolute -bottom-48 -right-28 w-[580px] h-[580px] rounded-full bg-[var(--ps-cloud-2)] blur-3xl opacity-60 theme-transition" />
+          hasArt &&
+          currentTrack?.art &&
+          studioSettings.themePreset === "auto" ? (
+            <div
+              className="absolute inset-0 transition-opacity duration-700"
+              style={{
+                background: effectivePalette.isDarkAmbient
+                  ? `radial-gradient(ellipse 75% 58% at 50% 18%, ${effectivePalette.glow} 0%, ${effectivePalette.progressFrom} 32%, rgba(12, 12, 18, 0.94) 76%), radial-gradient(circle at 82% 88%, var(--ps-cloud-2) 0%, transparent 56%)`
+                  : `radial-gradient(ellipse 75% 56% at 50% 14%, ${effectivePalette.glow} 0%, transparent 66%), radial-gradient(circle at 84% 88%, ${effectivePalette.progressTo} 0%, transparent 52%)`,
+                opacity: effectivePalette.isDarkAmbient ? 0.65 : 0.28,
+              }}
+            />
+          ) : (
+            <div
+              className="absolute inset-0 theme-transition"
+              style={{
+                background:
+                  "radial-gradient(ellipse 76% 52% at 50% -6%, var(--ps-cloud-1) 0%, transparent 68%), radial-gradient(circle at 88% 92%, var(--ps-cloud-2) 0%, transparent 56%)",
+              }}
+            />
+          )}
         </div>
       )}
 
@@ -6615,7 +6616,11 @@ export default function PopStudio() {
       />
 
       {/* Clean 3-Zone Pastel Toolbar Header */}
-      <header className="sticky top-0 z-20 border-b liquid-glass-bar">
+      <header
+        className={`sticky top-0 z-20 border-b liquid-glass-bar ${
+          studioView === "booth" && isFullscreenShowcase ? "hidden" : ""
+        }`}
+      >
         <div className="max-w-[1160px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
           {/* Left: Station Mark & Live Status */}
           <div className="flex items-center gap-2.5 min-w-0 shrink-0">
@@ -6812,11 +6817,13 @@ export default function PopStudio() {
 
       {/* Main Content */}
       <main
-        className={
+        className={`${
+          studioView === "booth" && isFullscreenShowcase ? "hidden " : ""
+        }${
           studioView === "start" || studioView === "input"
             ? "relative z-10 flex-1 max-w-[1160px] w-full mx-auto px-4 sm:px-8 py-6 sm:py-10"
             : "relative z-10 flex-1 max-w-[1160px] w-full mx-auto px-4 sm:px-8 py-6 sm:py-8 pb-24"
-        }
+        }`}
       >
         {studioView === "booth" && (tunedRoomId !== null || liveRoomSession !== null) && (
           <div className="mb-4 px-4 py-2 rounded-2xl liquid-glass-surface flex items-center justify-between gap-3 text-xs">
@@ -8142,6 +8149,7 @@ export default function PopStudio() {
                       externalVolume={
                         activeTrackEngine === "youtube" ? ytLiveVolume : null
                       }
+                      paused={studioView === "booth" && isFullscreenShowcase}
                     />
                   </div>
                 </div>
@@ -8619,7 +8627,11 @@ export default function PopStudio() {
 
       {/* Lightweight Bottom Studio Bar (Banter Frequency, Recording, Mix Export) */}
       {(studioView === "arrange" || studioView === "booth") && tracks.length > 0 && (
-        <footer className="fixed bottom-0 inset-x-0 z-30 border-t liquid-glass-bar">
+        <footer
+          className={`fixed bottom-0 inset-x-0 z-30 border-t liquid-glass-bar ${
+            studioView === "booth" && isFullscreenShowcase ? "hidden" : ""
+          }`}
+        >
           <div className="max-w-[1160px] mx-auto px-4 sm:px-8 h-14 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <span className="hidden md:inline text-xs font-medium text-[var(--ps-muted)] shrink-0">

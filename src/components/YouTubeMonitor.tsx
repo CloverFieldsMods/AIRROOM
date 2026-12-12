@@ -314,6 +314,7 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
             modestbranding: 1,
             playsinline: 1,
             enablejsapi: 1,
+            vq: "small",
           };
           if (
             window.location.origin.startsWith("http") &&
@@ -353,6 +354,14 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
                   // Ignore iframe attribute errors
                 }
 
+                try {
+                  (
+                    event.target as unknown as { setPlaybackQuality?: (q: string) => void }
+                  ).setPlaybackQuality?.("small");
+                } catch {
+                  // Ignore quality API errors
+                }
+
                 if (pendingVideoRef.current) {
                   const pending = pendingVideoRef.current;
                   pendingVideoRef.current = null;
@@ -369,6 +378,15 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
               onStateChange: (event) => {
                 if (disposed) return;
                 // -1 = UNSTARTED, 0 = ENDED, 1 = PLAYING, 2 = PAUSED, 3 = BUFFERING, 5 = CUED
+                if (event.data === 1 || event.data === 3) {
+                  try {
+                    (
+                      event.target as unknown as { setPlaybackQuality?: (q: string) => void }
+                    ).setPlaybackQuality?.("small");
+                  } catch {
+                    // Ignore quality API errors
+                  }
+                }
                 if (event.data === 1) {
                   cuedRetryCountRef.current = 0;
                   clearWatchdog();

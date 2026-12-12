@@ -486,8 +486,19 @@ const WATCH_CONTROL_SCRIPT = `(() => {
   if (!document.getElementById('__pop_watch_trim') && document.head) {
     const st = document.createElement('style');
     st.id = '__pop_watch_trim';
-    st.textContent = '#secondary, #comments, #below, ytd-masthead, ytd-merch-shelf-renderer, #chat, ytd-engagement-panel-section-list-renderer { display: none !important; }';
+    st.textContent = '#secondary, #comments, #below, #cinematics, ytd-masthead, ytd-merch-shelf-renderer, #chat, ytd-engagement-panel-section-list-renderer, ytd-watch-next-secondary-results-renderer { display: none !important; }';
     document.head.appendChild(st);
+  }
+
+  if (!window.__popQualityTrimmed) {
+    const mp = document.getElementById('movie_player');
+    if (mp) {
+      try {
+        if (typeof mp.setPlaybackQualityRange === 'function') mp.setPlaybackQualityRange('tiny', 'small');
+        if (typeof mp.setPlaybackQuality === 'function') mp.setPlaybackQuality('tiny');
+        window.__popQualityTrimmed = true;
+      } catch {}
+    }
   }
 
   const autonav = document.querySelector('.ytp-autonav-toggle-button[aria-checked="true"]');

@@ -358,37 +358,39 @@ export default function FullscreenShowcaseModal({
           transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
           className="fixed inset-0 w-screen h-dvh z-50 overflow-hidden select-none flex flex-col justify-between bg-[#0B0A0F] text-[#F1ECE4]"
         >
-          {/* Low-glare ambient room backdrop */}
+          {/* Low-glare ambient room backdrop (gradient-based to avoid fullscreen blur passes) */}
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-            {hasArt && currentTrack?.art && (
-              <img
-                src={currentTrack.art}
-                alt=""
-                referrerPolicy="no-referrer"
-                className="absolute inset-0 w-full h-full object-cover scale-125 blur-[56px] transform-gpu saturate-90 opacity-24 transition-opacity duration-700"
-              />
-            )}
+            <div
+              className="absolute inset-0 transition-opacity duration-700"
+              style={{
+                background: hasArt
+                  ? `radial-gradient(ellipse 72% 58% at 50% 42%, ${glowColor} 0%, ${palette.progressFrom || "#2A2140"} 34%, rgba(11, 10, 15, 0.92) 72%, #09080D 100%)`
+                  : "radial-gradient(circle at 50% 44%, rgba(36, 30, 52, 0.65) 0%, rgba(10, 9, 14, 0.92) 68%, #07060A 100%)",
+                opacity: hasArt ? 0.44 : 1,
+              }}
+            />
 
             {/* Soft matte vignette keeping luminance gentle on eyes */}
             <div
               className="absolute inset-0"
               style={{
                 background:
-                  "radial-gradient(circle at 50% 44%, rgba(24, 20, 34, 0.36) 0%, rgba(10, 9, 14, 0.85) 68%, rgba(7, 6, 10, 0.96) 100%)",
-              }}
-            />
-
-            {/* Optional Warm Night comfort tint reduces blue-light glare */}
-            <div
-              className={`absolute inset-0 transition-opacity duration-500 ${
-                warmDim ? "opacity-100" : "opacity-0"
-              }`}
-              style={{
-                background:
-                  "radial-gradient(circle at 50% 45%, rgba(214, 152, 86, 0.08) 0%, rgba(16, 11, 8, 0.44) 100%)",
+                  "radial-gradient(circle at 50% 44%, rgba(24, 20, 34, 0.25) 0%, rgba(10, 9, 14, 0.82) 68%, rgba(7, 6, 10, 0.96) 100%)",
               }}
             />
           </div>
+
+          {/* Optional Warm Night comfort overlay applied without CSS filter on the rotating vinyl ancestor */}
+          {warmDim && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-20"
+              style={{
+                background:
+                  "radial-gradient(circle at 50% 45%, rgba(214, 152, 86, 0.11) 0%, rgba(22, 13, 8, 0.42) 100%)",
+              }}
+            />
+          )}
 
           {/* Minimal Top Bar (collapses smoothly so hardware can fill the whole viewport) */}
           <header
@@ -422,7 +424,7 @@ export default function FullscreenShowcaseModal({
             <div
               role="radiogroup"
               aria-label="Full screen deck look"
-              className="inline-flex items-center p-1 rounded-full bg-white/[0.06] border border-white/[0.08] backdrop-blur-md shrink-0"
+              className="inline-flex items-center p-1 rounded-full bg-[#1B1822]/92 border border-white/[0.08] shrink-0"
             >
               {DECK_OPTIONS.map(({ id, label, Icon }) => {
                 const active = deckMode === id;
@@ -498,11 +500,7 @@ export default function FullscreenShowcaseModal({
           </header>
 
           {/* Balanced 3-Column Listening Lounge (Left Specs · Center Hero Deck · Right Up Next) */}
-          <main
-            className={`relative z-10 flex-1 w-full max-w-[1360px] mx-auto px-5 sm:px-8 py-2 flex items-center justify-center min-h-0 overflow-hidden transition-[filter] duration-500 ${
-              warmDim ? "brightness-[0.9] sepia-[0.14]" : ""
-            }`}
-          >
+          <main className="relative z-10 flex-1 w-full max-w-[1360px] mx-auto px-5 sm:px-8 py-2 flex items-center justify-center min-h-0 overflow-hidden">
             <div className="w-full grid grid-cols-1 lg:grid-cols-[224px_minmax(0,1fr)_224px] xl:grid-cols-[256px_minmax(0,1fr)_256px] items-center gap-6 xl:gap-12">
               {/* Left Wing: Quiet Pressing Specs & Studio Liner Notes */}
               <aside
@@ -594,8 +592,10 @@ export default function FullscreenShowcaseModal({
                 {/* Soft Plinth Horizon Light Pool */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 w-[92%] max-w-[680px] h-[240px] rounded-full blur-[56px] transform-gpu opacity-28 transition-colors duration-700"
-                  style={{ backgroundColor: glowColor }}
+                  className="pointer-events-none absolute left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 w-[92%] max-w-[680px] h-[240px] rounded-full opacity-35"
+                  style={{
+                    background: `radial-gradient(ellipse 68% 65% at 50% 50%, ${glowColor} 0%, transparent 72%)`,
+                  }}
                 />
 
                 <PlayerDeckStage

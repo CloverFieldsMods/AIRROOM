@@ -18,6 +18,7 @@ interface RetroEqualizerCanvasProps {
   palette?: AlbumPalette;
   styleMode?: EqualizerStyle;
   externalVolume?: number | null;
+  paused?: boolean;
 }
 
 const BAND_COUNT = 24;
@@ -50,6 +51,7 @@ export default function RetroEqualizerCanvas({
   palette = DEFAULT_AMBIENT_PALETTE,
   styleMode = "bars",
   externalVolume = null,
+  paused = false,
 }: RetroEqualizerCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const captureRef = useRef<AudioCaptureAttachment | null>(null);
@@ -70,6 +72,7 @@ export default function RetroEqualizerCanvas({
     palette,
     styleMode,
     externalVolume,
+    paused,
   });
   stateRef.current = {
     audioElement,
@@ -82,6 +85,7 @@ export default function RetroEqualizerCanvas({
     palette,
     styleMode,
     externalVolume,
+    paused,
   };
 
   const drawSingleFrameRef = useRef<(() => void) | null>(null);
@@ -206,7 +210,7 @@ export default function RetroEqualizerCanvas({
     observer?.observe(canvas);
 
     const drawFrame = (nowMs: number) => {
-      if (typeof document !== "undefined" && document.hidden) {
+      if ((typeof document !== "undefined" && document.hidden) || stateRef.current.paused) {
         rafId = null;
         return;
       }
@@ -580,7 +584,12 @@ export default function RetroEqualizerCanvas({
         }
       }
 
-      if (!reduced && hasResidualActivity && !(typeof document !== "undefined" && document.hidden)) {
+      if (
+        !reduced &&
+        hasResidualActivity &&
+        !stateRef.current.paused &&
+        !(typeof document !== "undefined" && document.hidden)
+      ) {
         rafId = requestAnimationFrame(drawFrame);
       } else {
         rafId = null;
@@ -588,7 +597,13 @@ export default function RetroEqualizerCanvas({
     };
 
     drawSingleFrameRef.current = () => {
-      if (typeof document !== "undefined" && document.hidden) return;
+      if ((typeof document !== "undefined" && document.hidden) || stateRef.current.paused) {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        return;
+      }
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
         rafId = null;
@@ -599,7 +614,7 @@ export default function RetroEqualizerCanvas({
 
     const handleVisibilityChange = () => {
       if (typeof document === "undefined") return;
-      if (document.hidden) {
+      if (document.hidden || stateRef.current.paused) {
         if (rafId !== null) {
           cancelAnimationFrame(rafId);
           rafId = null;
@@ -612,10 +627,10 @@ export default function RetroEqualizerCanvas({
 
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", handleVisibilityChange);
-      if (!document.hidden) {
+      if (!document.hidden && !stateRef.current.paused) {
         rafId = requestAnimationFrame(drawFrame);
       }
-    } else {
+    } else if (!stateRef.current.paused) {
       rafId = requestAnimationFrame(drawFrame);
     }
 
@@ -633,7 +648,7 @@ export default function RetroEqualizerCanvas({
 
   useEffect(() => {
     drawSingleFrameRef.current?.();
-  }, [reducedMotion, isPlaying, phase, activeHostSlot, trackId, palette, styleMode]);
+  }, [reducedMotion, isPlaying, phase, activeHostSlot, trackId, palette, styleMode, paused]);
 
   const readoutModeLabel =
     phase === "playing-break"

@@ -169,7 +169,7 @@ export default function PlayerDeckStage({
   const vinylArcDotY = (136 + 131 * Math.sin(vinylArcTheta)).toFixed(2);
   const vinylTonearmDeg = isRecordSpinning
     ? phase === "playing-track"
-      ? 7.5 + (safeProgress / 100) * 14
+      ? Math.round((7.5 + (safeProgress / 100) * 14) * 4) / 4
       : 8.5
     : -10;
   const vinylAppearance = useMemo(
@@ -238,7 +238,6 @@ export default function PlayerDeckStage({
               : vinylAppearance.baseColor
           }
         `,
-        backdropFilter: vinylAppearance.isTranslucent ? "blur(1.2px)" : undefined,
         boxShadow: vinylAppearance.isTranslucent
           ? "inset 0 0 0 1.5px rgba(255,255,255,0.52), inset 0 0 14px rgba(255,255,255,0.22), 0 16px 34px rgba(18,12,28,0.3)"
           : undefined,
@@ -415,24 +414,18 @@ export default function PlayerDeckStage({
             }
           >
             {/* Soft Album-Matched Ambient Aura Glow */}
-            <motion.div
+            <div
               aria-hidden="true"
-              className="absolute inset-4 rounded-full blur-3xl pointer-events-none"
-              animate={{
-                backgroundColor: glowColor,
+              className="absolute inset-0 rounded-full pointer-events-none transition-opacity duration-500"
+              style={{
+                background: `radial-gradient(circle at center, ${glowColor} 0%, transparent 68%)`,
                 opacity: isStage
                   ? isPlaying
-                    ? 0.52
-                    : 0.28
+                    ? 0.56
+                    : 0.3
                   : isPlaying
-                    ? 0.95
-                    : 0.48,
-              }}
-              transition={{
-                backgroundColor: {
-                  duration: prefersReducedMotion ? 0 : 0.65,
-                },
-                opacity: { duration: prefersReducedMotion ? 0 : 0.45 },
+                    ? 0.9
+                    : 0.45,
               }}
             />
 
@@ -467,7 +460,7 @@ export default function PlayerDeckStage({
                         src={cleanAlbumArt}
                         alt=""
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover blur-md scale-125 saturate-150 brightness-110 opacity-90"
+                        className="w-full h-full object-cover scale-115 saturate-140 brightness-110 opacity-72"
                       />
                     )}
                     {/* Warm halo glow & felt slipmat rings */}
@@ -709,13 +702,25 @@ export default function PlayerDeckStage({
                       d="M 136 5 A 131 131 0 0 1 136 267"
                       pathLength={100}
                       stroke={stageProgressAccent}
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                      strokeDasharray={100}
+                      strokeDashoffset={100 - safeProgress}
+                      opacity={0.22}
+                      style={{
+                        transition: prefersReducedMotion ? "none" : "stroke-dashoffset 180ms linear",
+                      }}
+                    />
+                    <path
+                      d="M 136 5 A 131 131 0 0 1 136 267"
+                      pathLength={100}
+                      stroke={stageProgressAccent}
                       strokeWidth="2.8"
                       strokeLinecap="round"
                       strokeDasharray={100}
                       strokeDashoffset={100 - safeProgress}
                       style={{
                         transition: prefersReducedMotion ? "none" : "stroke-dashoffset 180ms linear",
-                        filter: `drop-shadow(0 0 6px ${stageProgressAccent})`,
                       }}
                     />
                     <circle
@@ -756,7 +761,7 @@ export default function PlayerDeckStage({
                 <svg
                   viewBox="0 0 112 192"
                   fill="none"
-                  className="w-full h-full drop-shadow-[0_6px_10px_rgba(18,12,28,0.34)]"
+                  className="w-full h-full"
                 >
                   <defs>
                     <linearGradient id="tonearmMetal" x1="0" y1="0" x2="1" y2="1">
@@ -906,20 +911,19 @@ export default function PlayerDeckStage({
               }
             >
               {/* Ambient Album Glow Behind Cassette */}
-              <motion.div
+              <div
                 aria-hidden="true"
-                className="absolute inset-4 rounded-full blur-3xl transform-gpu pointer-events-none"
-                animate={{
-                  backgroundColor: glowColor,
+                className="absolute inset-0 rounded-full pointer-events-none transition-opacity duration-500"
+                style={{
+                  background: `radial-gradient(circle at center, ${glowColor} 0%, transparent 68%)`,
                   opacity: isStage
                     ? isPlaying
-                      ? 0.5
-                      : 0.26
+                      ? 0.54
+                      : 0.28
                     : isPlaying
-                      ? 0.92
-                      : 0.45,
+                      ? 0.88
+                      : 0.44,
                 }}
-                transition={{ duration: prefersReducedMotion ? 0 : 0.5 }}
               />
 
               {/* Realistic 1.58:1 Translucent Polycarbonate Cassette Shell */}
@@ -1141,8 +1145,8 @@ export default function PlayerDeckStage({
                       ))}
                     </svg>
 
-                    {/* Top Recessed Translucent Track Label Strip (keeps reels & tape path visible) */}
-                    <div className="relative z-10 mx-7 mt-2.5 rounded-lg border border-black/15 bg-white/84 backdrop-blur-sm px-2.5 py-1.5 flex items-center gap-2.5 shadow-sm">
+                    {/* Top Recessed Track Label Strip (keeps reels & tape path visible) */}
+                    <div className="relative z-10 mx-7 mt-2.5 rounded-lg border border-black/15 bg-white/92 px-2.5 py-1.5 flex items-center gap-2.5 shadow-sm">
                       <div className="w-8 h-8 rounded-md overflow-hidden border border-black/15 bg-black/10 shrink-0 flex items-center justify-center">
                         {hasArt && currentTrack?.art ? (
                           <img
@@ -1270,20 +1274,19 @@ export default function PlayerDeckStage({
               }
             >
               {/* Soft Album-Matched Ambient Aura */}
-              <motion.div
+              <div
                 aria-hidden="true"
-                className="absolute inset-5 rounded-full blur-3xl pointer-events-none"
-                animate={{
-                  backgroundColor: glowColor,
+                className="absolute inset-0 rounded-full pointer-events-none transition-opacity duration-500"
+                style={{
+                  background: `radial-gradient(circle at center, ${glowColor} 0%, transparent 68%)`,
                   opacity: isStage
                     ? isPlaying
-                      ? 0.5
-                      : 0.26
+                      ? 0.54
+                      : 0.28
                     : isPlaying
-                      ? 0.9
-                      : 0.44,
+                      ? 0.86
+                      : 0.42,
                 }}
-                transition={{ duration: prefersReducedMotion ? 0 : 0.5 }}
               />
 
               {/* Anodized Aluminum & Smoked-Acrylic Top-Loading CD Player */}
@@ -1334,13 +1337,27 @@ export default function PlayerDeckStage({
                           r="103"
                           pathLength={100}
                           stroke={stageProgressAccent}
+                          strokeWidth="5.5"
+                          strokeLinecap="round"
+                          strokeDasharray={100}
+                          strokeDashoffset={100 - safeProgress}
+                          opacity={0.22}
+                          style={{
+                            transition: prefersReducedMotion ? "none" : "stroke-dashoffset 180ms linear",
+                          }}
+                        />
+                        <circle
+                          cx="110"
+                          cy="110"
+                          r="103"
+                          pathLength={100}
+                          stroke={stageProgressAccent}
                           strokeWidth="2.6"
                           strokeLinecap="round"
                           strokeDasharray={100}
                           strokeDashoffset={100 - safeProgress}
                           style={{
                             transition: prefersReducedMotion ? "none" : "stroke-dashoffset 180ms linear",
-                            filter: `drop-shadow(0 0 5px ${stageProgressAccent})`,
                           }}
                         />
                       </svg>
@@ -1433,7 +1450,7 @@ export default function PlayerDeckStage({
                         )}
 
                         {/* Mirror Matrix Ring & Etched Polycarbonate Clamping Band */}
-                        <div className="relative z-10 w-[58px] h-[58px] sm:w-[68px] sm:h-[68px] rounded-full border border-white/80 bg-white/30 backdrop-blur-[2px] flex items-center justify-center shadow-[inset_0_0_0_4px_rgba(255,255,255,0.42)]">
+                        <div className="relative z-10 w-[58px] h-[58px] sm:w-[68px] sm:h-[68px] rounded-full border border-white/80 bg-white/45 flex items-center justify-center shadow-[inset_0_0_0_4px_rgba(255,255,255,0.42)]">
                           <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-slate-500/45 bg-gradient-to-br from-[#F8FAFC] via-[#D8DEE8] to-[#94A3B8] flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.45)]">
                             {/* Magnetic Center Spindle Puck */}
                             <div className="w-4 h-4 rounded-full bg-[#181A22] border border-white/75 shadow-inner flex items-center justify-center">
