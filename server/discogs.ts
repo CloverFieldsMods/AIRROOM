@@ -23,10 +23,19 @@ export async function lookupDiscArtMetadata(params: {
   if (cached) return cached;
 
   const resolved = await findSpecialPressing({ artist, title, album });
-  if (discArtCache.size > 150) {
-    const oldest = discArtCache.keys().next().value;
-    if (oldest) discArtCache.delete(oldest);
+  const hasUsefulData = Boolean(
+    resolved.source ||
+      resolved.discArtUrl ||
+      resolved.vinylColorHex ||
+      resolved.pressingType ||
+      (resolved.variants && resolved.variants.length > 0),
+  );
+  if (hasUsefulData) {
+    if (discArtCache.size > 150) {
+      const oldest = discArtCache.keys().next().value;
+      if (oldest) discArtCache.delete(oldest);
+    }
+    discArtCache.set(cacheKey, resolved);
   }
-  discArtCache.set(cacheKey, resolved);
   return resolved;
 }

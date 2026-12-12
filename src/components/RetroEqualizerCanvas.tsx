@@ -57,6 +57,7 @@ export default function RetroEqualizerCanvas({
   const levelsRef = useRef<Float32Array>(new Float32Array(BAND_COUNT));
   const peaksRef = useRef<Float32Array>(new Float32Array(BAND_COUNT));
   const peakHoldFramesRef = useRef<Uint8Array>(new Uint8Array(BAND_COUNT));
+  const fallbackBinsRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
 
   const stateRef = useRef({
     audioElement,
@@ -185,6 +186,8 @@ export default function RetroEqualizerCanvas({
     let rafId: number | null = null;
     let width = 0;
     let height = 0;
+    let lastDrawAtMs = 0;
+    let forceDrawNext = true;
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -194,6 +197,7 @@ export default function RetroEqualizerCanvas({
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      forceDrawNext = true;
     };
 
     resize();
@@ -202,6 +206,18 @@ export default function RetroEqualizerCanvas({
     observer?.observe(canvas);
 
     const drawFrame = (nowMs: number) => {
+      if (typeof document !== "undefined" && document.hidden) {
+        rafId = null;
+        return;
+      }
+
+      if (!forceDrawNext && nowMs - lastDrawAtMs < 40) {
+        rafId = requestAnimationFrame(drawFrame);
+        return;
+      }
+      lastDrawAtMs = nowMs;
+      forceDrawNext = false;
+
       const {
         audioElement: audio,
         phase: curPhase,
@@ -240,10 +256,16 @@ export default function RetroEqualizerCanvas({
         if (activeContext.state === "suspended") {
           void activeContext.resume().catch(() => {});
         }
-        const bins =
-          capture && capture.bins.length === activeAnalyser.frequencyBinCount
-            ? capture.bins
-            : new Uint8Array(new ArrayBuffer(activeAnalyser.frequencyBinCount));
+        const neededBins = activeAnalyser.frequencyBinCount;
+        let bins: Uint8Array<ArrayBuffer>;
+        if (capture && capture.bins.length === neededBins) {
+          bins = capture.bins;
+        } else {
+          if (!fallbackBinsRef.current || fallbackBinsRef.current.length !== neededBins) {
+            fallbackBinsRef.current = new Uint8Array(new ArrayBuffer(neededBins));
+          }
+          bins = fallbackBinsRef.current;
+        }
         activeAnalyser.getByteFrequencyData(bins);
         let energySum = 0;
         for (let i = 0; i < bins.length; i++) {
@@ -375,16 +397,16 @@ export default function RetroEqualizerCanvas({
       // Clear dark plum retro VFD bezel canvas
       ctx.clearRect(0, 0, width, height);
 
-      // Subtle CRT/VFD horizontal grid lines
+      // Subtle CRT/VFD horizontal grid lines (batched single stroke)
       ctx.strokeStyle = "rgba(230, 218, 245, 0.06)";
       ctx.lineWidth = 1;
+      ctx.beginPath();
       for (let r = 1; r <= 3; r++) {
         const y = Math.round((height / 4) * r) + 0.5;
-        ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(width, y);
-        ctx.stroke();
       }
+      ctx.stroke();
 
       const padX = 8;
       const padY = 6;
@@ -512,7 +534,10 @@ export default function RetroEqualizerCanvas({
 
             if (!isLit && !isPeakCap) {
               ctx.fillStyle = "rgba(229, 217, 255, 0.07)";
-            } else if (curPhase === "playing-break" && hostSlot === "A") {
+              ctx.fillRect(x, y, barW, segH);
+              continue;
+            }
+            if (curPhase === "playing-break" && hostSlot === "A") {
               ctx.fillStyle =
                 s >= SEGMENTS_PER_BAND - 2
                   ? "#FFE6CC"
@@ -540,13 +565,7 @@ export default function RetroEqualizerCanvas({
               }
             }
 
-            ctx.beginPath();
-            if (typeof ctx.roundRect === "function") {
-              ctx.roundRect(x, y, barW, segH, 1.5);
-            } else {
-              ctx.rect(x, y, barW, segH);
-            }
-            ctx.fill();
+            ctx.fillRect(x, y, barW, segH);
           }
         }
       }
@@ -561,7 +580,7 @@ export default function RetroEqualizerCanvas({
         }
       }
 
-      if (!reduced && hasResidualActivity) {
+      if (!reduced && hasResidualActivity && !(typeof document !== "undefined" && document.hidden)) {
         rafId = requestAnimationFrame(drawFrame);
       } else {
         rafId = null;
@@ -569,18 +588,43 @@ export default function RetroEqualizerCanvas({
     };
 
     drawSingleFrameRef.current = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
         rafId = null;
       }
+      forceDrawNext = true;
       drawFrame(performance.now());
     };
 
-    rafId = requestAnimationFrame(drawFrame);
+    const handleVisibilityChange = () => {
+      if (typeof document === "undefined") return;
+      if (document.hidden) {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      } else if (rafId === null) {
+        forceDrawNext = true;
+        rafId = requestAnimationFrame(drawFrame);
+      }
+    };
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+      if (!document.hidden) {
+        rafId = requestAnimationFrame(drawFrame);
+      }
+    } else {
+      rafId = requestAnimationFrame(drawFrame);
+    }
 
     return () => {
       drawSingleFrameRef.current = null;
       observer?.disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
       }

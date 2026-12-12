@@ -588,6 +588,18 @@
   transform: rotateY(180deg);
 }
 
+[data-page-hidden="1"] .vinyl-rotor,
+[data-page-hidden="1"] .liquid-vinyl-fluid,
+[data-page-hidden="1"] .aurora-orb-curtain-a,
+[data-page-hidden="1"] .aurora-orb-curtain-b,
+[data-page-hidden="1"] .aurora-petal-a,
+[data-page-hidden="1"] .aurora-petal-b,
+[data-page-hidden="1"] .aurora-petal-c,
+[data-page-hidden="1"] .aurora-core-pulse,
+[data-page-hidden="1"] .aurora-orb-halo {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vinyl-rotor,
   .vinyl-rotor.is-paused,

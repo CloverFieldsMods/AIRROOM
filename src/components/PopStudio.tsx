@@ -733,11 +733,14 @@ export default function PopStudio() {
   const roomWsRef = useRef<WebSocket | null>(null);
   const selectedPressingsRef = useRef<Record<string, PressingVariant>>(selectedPressings);
   const jCardLinerNoteRef = useRef<string>(jCardLinerNote);
+  const attemptedDiscArtRef = useRef<Map<string, number>>(new Map());
+  const detachModeRef = useRef(detachMode);
 
   const effectiveShowName = studioSettings.stationName.trim() || showName;
 
   tracksRef.current = tracks;
   turnsRef.current = turns;
+  detachModeRef.current = detachMode;
   hostsRef.current = hosts;
   studioSettingsRef.current = studioSettings;
   indexRef.current = currentIndex;
@@ -1175,7 +1178,10 @@ export default function PopStudio() {
           }
         }
 
-        if (isTabHidden || nowMs - ytLastUiSyncRef.current >= 180) {
+        if (
+          (!isTabHidden || detachModeRef.current !== "none") &&
+          nowMs - ytLastUiSyncRef.current >= 350
+        ) {
           ytLastUiSyncRef.current = nowMs;
           setCurrentTime(t);
           if (d > 0) setDuration(d);
@@ -1306,7 +1312,7 @@ export default function PopStudio() {
       (isMutedRef.current ? 0 : 1) * sleepFadeMultiplierRef.current;
     if (isPlaying && phase === "playing-track") {
       tickVolume();
-      volumeRafRef.current = window.setInterval(tickVolume, 100);
+      volumeRafRef.current = window.setInterval(tickVolume, 200);
     } else {
       playbackStallWatchRef.current = {
         engine: null,
@@ -1410,7 +1416,13 @@ export default function PopStudio() {
       }
     };
 
+    const syncHiddenAttr = () => {
+      document.documentElement.dataset.pageHidden = document.hidden ? "1" : "0";
+    };
+    syncHiddenAttr();
+
     const onVisibilityChange = () => {
+      syncHiddenAttr();
       clearChecks();
       if (document.hidden) {
         if (!intendedPlayingRef.current) return;
@@ -1439,6 +1451,7 @@ export default function PopStudio() {
     return () => {
       clearChecks();
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      delete document.documentElement.dataset.pageHidden;
     };
   }, []);
 
@@ -5975,17 +5988,31 @@ export default function PopStudio() {
     if (studioView !== "booth" || !currentTrack) return;
     if (discInfoByTrackId[currentTrack.id]) return;
 
+    const lookupKey = `${currentTrack.id}::${currentTrack.artist}::${currentTrack.title}::${currentTrack.album || ""}`;
+    const lastAttemptAt = attemptedDiscArtRef.current.get(lookupKey) ?? 0;
+    if (Date.now() - lastAttemptAt < 45_000) return;
+    attemptedDiscArtRef.current.set(lookupKey, Date.now());
+
     let cancelled = false;
     void lookupDiscArtSmart({
       artist: currentTrack.artist,
       title: currentTrack.title,
       album: currentTrack.album || "",
     })
-      .then((info) => {
-        if (!cancelled && info) {
+      .then((raw) => {
+        if (cancelled || !raw || typeof raw !== "object") return;
+        const info = raw as DiscArtInfo;
+        const hasUsefulData = Boolean(
+          info.source ||
+            info.discArtUrl ||
+            info.vinylColorHex ||
+            info.pressingType ||
+            (Array.isArray(info.variants) && info.variants.length > 0),
+        );
+        if (hasUsefulData) {
           setDiscInfoByTrackId((prev) => ({
             ...prev,
-            [currentTrack.id]: info as DiscArtInfo,
+            [currentTrack.id]: info,
           }));
         }
       })
@@ -6478,6 +6505,13 @@ export default function PopStudio() {
         preload="auto"
         playsInline
         onTimeUpdate={() => {
+          if (
+            typeof document !== "undefined" &&
+            document.hidden &&
+            detachModeRef.current === "none"
+          ) {
+            return;
+          }
           const audio = audioRef.current;
           if (audio) setCurrentTime(audio.currentTime);
         }}

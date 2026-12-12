@@ -12,9 +12,6 @@ import path from "node:path";
 import { createPopStudioServer, type PopStudioServerHandle } from "../server/app.ts";
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
-app.commandLine.appendSwitch("disable-background-timer-throttling");
-app.commandLine.appendSwitch("disable-renderer-backgrounding");
-app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
 app.commandLine.appendSwitch("host-resolver-rules", "MAP localhost 127.0.0.1");
 
 let mainWindow: BrowserWindow | null = null;
@@ -44,9 +41,10 @@ function loadDesktopEnv(): string {
     fs.writeFileSync(
       starterExamplePath,
       [
-        "# Rename a copy of this file to .env and add your Gemini API key",
+        "# Rename a copy of this file to .env and add your API keys",
         "# OR set POP_STUDIO_API_URL to your deployed AIRROOM backend URL.",
         'GEMINI_API_KEY=""',
+        'DISCOGS_TOKEN=""',
         '# POP_STUDIO_API_URL="https://your-pop-studio-deployment.vercel.app"',
         "",
       ].join("\n"),
@@ -305,7 +303,7 @@ async function createOrFocusMiniWindow(): Promise<boolean> {
     icon: getAppIconPath(),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
-      backgroundThrottling: false,
+      backgroundThrottling: true,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -395,12 +393,12 @@ async function ensureWatchWindow(): Promise<BrowserWindow> {
   }
   const cleanUa = getCleanChromeUa();
   const win = new BrowserWindow({
-    width: 480,
-    height: 270,
+    width: 256,
+    height: 144,
     show: false,
     skipTaskbar: true,
     autoHideMenuBar: true,
-    paintWhenInitiallyHidden: true,
+    paintWhenInitiallyHidden: false,
     webPreferences: {
       preload: path.join(__dirname, "watch-preload.cjs"),
       backgroundThrottling: false,
@@ -484,6 +482,13 @@ const WATCH_CONTROL_SCRIPT = `(() => {
   }
   const consentBtn = document.querySelector('ytd-consent-bump-v2-lightbox button[aria-label*="Reject"], ytd-consent-bump-v2-lightbox button[aria-label*="Accept"]');
   if (consentBtn && typeof consentBtn.click === "function") consentBtn.click();
+
+  if (!document.getElementById('__pop_watch_trim') && document.head) {
+    const st = document.createElement('style');
+    st.id = '__pop_watch_trim';
+    st.textContent = '#secondary, #comments, #below, ytd-masthead, ytd-merch-shelf-renderer, #chat, ytd-engagement-panel-section-list-renderer { display: none !important; }';
+    document.head.appendChild(st);
+  }
 
   const autonav = document.querySelector('.ytp-autonav-toggle-button[aria-checked="true"]');
   if (autonav && typeof autonav.click === "function") autonav.click();
@@ -578,7 +583,7 @@ const WATCH_CONTROL_SCRIPT = `(() => {
             const desired = Math.max(0.3, Math.min(3.0, currentGain * (TARGET_RMS / rms)));
             currentGain = currentGain * 0.9 + desired * 0.1;
             agcGain.gain.setTargetAtTime(currentGain, ctx.currentTime, 0.08);
-          }, 120);
+          }, 300);
 
           v.__popAttachedBus = { ctx, agcGain, outputGain };
           window.__popAudioBus = v.__popAttachedBus;
@@ -652,13 +657,22 @@ async function startWatchPlayer(videoId: string, volume: number): Promise<boolea
     if (myToken !== watchLoadToken || win.isDestroyed()) return false;
     void win.loadURL(`https://www.youtube.com/watch?v=${videoId}&autoplay=1`).catch(() => {});
 
+    let watchPollTick = 0;
     watchPollTimer = setInterval(() => {
+      watchPollTick += 1;
       if (
         watchPollInFlight ||
         myToken !== watchLoadToken ||
         !watchWindow ||
         watchWindow.isDestroyed() ||
         watchActiveVideoId !== videoId
+      ) {
+        return;
+      }
+      if (
+        watchHasStarted &&
+        watchPollTick % 2 === 1 &&
+        Math.abs(watchTargetVolume - watchAppliedVolume) < 0.008
       ) {
         return;
       }

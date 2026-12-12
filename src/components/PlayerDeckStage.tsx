@@ -417,7 +417,7 @@ export default function PlayerDeckStage({
             {/* Soft Album-Matched Ambient Aura Glow */}
             <motion.div
               aria-hidden="true"
-              className="absolute inset-4 rounded-full blur-3xl transform-gpu pointer-events-none"
+              className="absolute inset-4 rounded-full blur-3xl pointer-events-none"
               animate={{
                 backgroundColor: glowColor,
                 opacity: isStage
@@ -427,12 +427,8 @@ export default function PlayerDeckStage({
                   : isPlaying
                     ? 0.95
                     : 0.48,
-                scale: isRecordSpinning ? [1, 1.07, 1] : 1,
               }}
               transition={{
-                scale: isRecordSpinning
-                  ? { duration: 3.4, repeat: Infinity, ease: "easeInOut" }
-                  : { duration: 0.4 },
                 backgroundColor: {
                   duration: prefersReducedMotion ? 0 : 0.65,
                 },
@@ -847,7 +843,7 @@ export default function PlayerDeckStage({
                       : { opacity: 0, x: 8, scale: 0.96 }
                   }
                   transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-                  className="relative z-10 mr-auto w-[212px] h-[212px] sm:w-[260px] sm:h-[260px] rounded-2xl overflow-hidden border border-white/65 bg-white/30 backdrop-blur-md shadow-[0_20px_44px_-8px_var(--ps-shadow)] flex items-center justify-center"
+                  className="relative z-10 mr-auto w-[212px] h-[212px] sm:w-[260px] sm:h-[260px] rounded-2xl overflow-hidden border border-white/65 bg-white/85 shadow-[0_20px_44px_-8px_var(--ps-shadow)] flex items-center justify-center"
                 >
                   <div
                     aria-hidden="true"

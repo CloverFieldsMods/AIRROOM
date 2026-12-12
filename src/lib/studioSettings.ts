@@ -1,4 +1,4 @@
-import { DEFAULT_AMBIENT_PALETTE, type AlbumPalette } from "./albumPalette";
+import { DEFAULT_AMBIENT_PALETTE, type AlbumPalette } from "./albumPalette.ts";
 import type {
   BanterLength,
   EqualizerStyle,

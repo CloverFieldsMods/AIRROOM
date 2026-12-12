@@ -794,8 +794,51 @@ export async function createPopStudioServer(
       const title = typeof req.query?.title === "string" ? req.query.title : "";
       const album = typeof req.query?.album === "string" ? req.query.album : "";
 
+      const remoteOrigin = getSafeRemoteApiBase();
+      if (
+        remoteOrigin &&
+        !process.env.GEMINI_API_KEY &&
+        !process.env.DISCOGS_TOKEN
+      ) {
+        try {
+          const qs = new URLSearchParams({ artist, title, album });
+          const remoteRes = await fetch(
+            `${remoteOrigin}/api/disc-art?${qs.toString()}`,
+          );
+          if (remoteRes.ok) {
+            const remoteData = (await remoteRes.json()) as {
+              source?: string | null;
+              discArtUrl?: string | null;
+              vinylColorHex?: string | null;
+            };
+            const hasRemoteData = Boolean(
+              remoteData?.source ||
+                remoteData?.discArtUrl ||
+                remoteData?.vinylColorHex,
+            );
+            res.setHeader(
+              "Cache-Control",
+              hasRemoteData ? "private, max-age=3600" : "no-store",
+            );
+            res.json(remoteData);
+            return;
+          }
+        } catch {
+          // Fall back to local pressing lookup when remote backend is unreachable
+        }
+      }
+
       const data = await lookupDiscArtMetadata({ artist, title, album });
-      res.setHeader("Cache-Control", "private, max-age=3600");
+      const hasData = Boolean(
+        data.source ||
+          data.discArtUrl ||
+          data.vinylColorHex ||
+          (data.variants && data.variants.length > 0),
+      );
+      res.setHeader(
+        "Cache-Control",
+        hasData ? "private, max-age=3600" : "no-store",
+      );
       res.json(data);
     } catch (error) {
       const message =

@@ -142,7 +142,7 @@ const GENERIC_COLORED_PATTERN =
 const TRANSLUCENT_FINISH_PATTERN =
   /\b(clear|transparent|translucent|crystal|frosted|coke bottle|milky(?:\s+clear)?|see[- ]?through|smoky|smoke|ice)\b/i;
 const LIQUID_PATTERN =
-  /\b((?:liquid|water|blood|oil|fluid|aqua|gel|tears|honey|milk(?:shake)?|wine|whisky|whiskey|champagne|soda|espresso|coffee|slime|marmalade)[\s-]?fill(?:ed)?|filled\s+(?:with|w\/)\s+(?:[a-z0-9'’"\s-]{0,30}\s+)?(?:liquid|water|blood|oil|slime|milk(?:shake)?|juice|wine|whisky|whiskey|champagne|soda|espresso|coffee|honey|gel|tears)|liquid[\s-]+(?:vinyl|lp|disc|edition)|(?:quad|red|blue|black|pink|green|orange|purple|clear|yellow|silver|magenta|pond\s+water)[\s-]+liquid\b|['’"]?strawberry\s+milkshake['’"]?\s*filled\s+(?:vinyl|lp|disc)|['’"]?bath\s+water['’"]?\s*filled\s+(?:vinyl|lp|disc)|['’"]?pink\s+champagne['’"]?\s+(?:edition\s+)?liquid\b)/i;
+  /\b((?:liquid|water|blood|oil|fluid|aqua|gel|tears|honey|milk(?:shake)?|wine|whisky|whiskey|champagne|soda|espresso|coffee|slime|marmalade)[\s-]?fill(?:ed)?|filled\s+(?:with|w\/)\s+(?:[a-z0-9'’"\s-]{0,30}\s+)?(?:liquid|water|blood|oil|slime|milk(?:shake)?|juice|wine|whisky|whiskey|champagne|soda|espresso|coffee|honey|gel|tears)|liquid[\s-]+(?:vinyl|lp|disc|edition)|(?:quad|red|blue|black|pink|green|orange|purple|clear|yellow|silver|magenta|pond\s+water|espresso|coffee|blood|water|slime|milkshake|champagne|wine|oil|honey|amber)[\s'’"]+(?:edition\s+)?liquid\b|['’"]?strawberry\s+milkshake['’"]?\s*filled\s+(?:vinyl|lp|disc)|['’"]?bath\s+water['’"]?\s*filled\s+(?:vinyl|lp|disc)|['’"]?pink\s+champagne['’"]?\s+(?:edition\s+)?liquid\b)/i;
 const PICTURE_EXCLUDED_PATTERN =
   /\b(picture\s*disc|pic\s*disc|pic\.?\s*disc|shaped\s*pic(?:ture)?|zoetrope(?:\s*(?:vinyl|picture|disc))?|pd\s*vinyl)\b/i;
 const SPLATTER_PATTERN =
@@ -331,15 +331,40 @@ function isPictureDiscText(
   );
 }
 
+function stripPackagingColorPhrases(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(
+      /\b(?:white|black|cream|bone|ivory|silver|gold|pink|red|blue|green|clear|orange|yellow|purple|alternative|alt|exclusive|custom|glitter(?:-board)?|foiled?)\s+(?:outer\s+|inner\s+|gatefold\s+|glitter-board\s+|variant\s+){0,2}(?:sleeve|jacket|cover|gatefold|obi|sticker|foil(?:ed)?|insert|poster|booklet|box|board)\b/gi,
+      " ",
+    )
+    .replace(/\b(?:silver|gold)\s+foiled?\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function parseSplatterPressing(text: string): ParsedPressing | null {
   if (!SPLATTER_PATTERN.test(text)) return null;
 
   const isRainbow = /\b(rainbow|multi-?colou?r)\b/i.test(text);
-  const splitMatch = text.match(
-    /([^;()]{2,56}?)\s+(?:with|w\/|on)\s+([^;()]{2,80}?)\s+splatter/i,
+  // Prefer the last explicit "with / w/" before splatter so "pressed on <base> with <splatter> splatter" keeps <base> intact
+  const withMatch = text.match(
+    /(.+?)\s+(?:with|w\/)\s+([^;()]{2,80}?)\s+splatter/i,
   );
+  const onMatch = !withMatch
+    ? text.match(
+        /(?:^|[;,(]|\bpressed\s+to\b|\bpressed\s+on\b|\bon\b)\s*([^;()]{2,56}?)\s+\bon\b\s+([^;()]{2,80}?)\s+splatter/i,
+      ) ??
+      text.match(
+        /(?!\bpressed\b)([^;()]{2,56}?)\s+\bon\b\s+([^;()]{2,80}?)\s+splatter/i,
+      )
+    : null;
+  const splitMatch = withMatch ?? onMatch;
 
-  const baseSegment = splitMatch ? splitMatch[1] : "";
+  const rawBaseSegment = splitMatch ? splitMatch[1] : "";
+  const baseSegment = rawBaseSegment
+    .replace(/^.*\b(?:pressed|pressing|issued|comes)\s+(?:exclusively\s+)?(?:to|on)\s+/i, "")
+    .trim();
   const splatterSegment = splitMatch
     ? splitMatch[2]
     : text.match(/([a-z0-9\s,&+\/-]{2,54})\s+splatter/i)?.[1] ?? text;
@@ -438,9 +463,10 @@ function parseSplatterPressing(text: string): ParsedPressing | null {
 }
 
 export function detectSpecialPressing(
-  text: string,
+  rawText: string,
   options?: { includeDiscogsPicToken?: boolean },
 ): ParsedPressing | null {
+  const text = stripPackagingColorPhrases(rawText);
   if (!text) return null;
 
   // Priority order: liquid > splatter > color (picture discs intentionally excluded)
@@ -452,6 +478,23 @@ export function detectSpecialPressing(
 
   if (isPictureDiscText(text, Boolean(options?.includeDiscogsPicToken))) {
     return null;
+  }
+
+  // Handle explicit black-and-white marble / swirl / galaxy / colour-in-colour pressings accurately
+  if (
+    /\bblack[\s-]+(?:and|&)[\s-]+white\b/i.test(text) &&
+    /\b(marble|swirl|galaxy|colou?r-in-colou?r|split|splatter)\b/i.test(text)
+  ) {
+    return {
+      pressingType: "splatter",
+      primaryHex: "#F1ECE1",
+      secondaryHex: "#181422",
+      splatterColors: ["#181422", "#64748B"],
+      splatterStyle: "starburst",
+      isTranslucent: false,
+      label: "Black & White Marble Vinyl",
+      isSpecific: true,
+    };
   }
 
   const isTranslucent = TRANSLUCENT_FINISH_PATTERN.test(text);
@@ -682,8 +725,8 @@ let lastMbRequestAt = 0;
 function enqueueMusicBrainz<T>(fn: () => Promise<T>): Promise<T> {
   const run = mbQueueTail.then(async () => {
     const elapsed = Date.now() - lastMbRequestAt;
-    if (elapsed < 1050) {
-      await new Promise((resolve) => setTimeout(resolve, 1050 - elapsed));
+    if (elapsed < 1150) {
+      await new Promise((resolve) => setTimeout(resolve, 1150 - elapsed));
     }
     try {
       return await fn();
@@ -702,7 +745,7 @@ function cleanReleaseTarget(raw: string): string {
   return raw
     .replace(/[\u2018\u2019\u201A\u201B\u2032\u2035]/g, "'")
     .replace(
-      /\s*[\[(](?:deluxe|expanded|complete|anniversary|remaster(?:ed)?|explicit|clean|bonus\s*tracks?|edition|version|single|ep|amazon|target|indie|exclusive|vinyl)[^\])]*[\])]/gi,
+      /\s*[\[(](?:(?:\d+\s*(?:year|yr)s?\s*)?(?:deluxe|expanded|complete|anniversary|remaster(?:ed)?|explicit|clean|bonus\s*tracks?|edition|version|single|ep|lp|album|amazon|target|indie|exclusive|vinyl|drop\s*#?\d+|blood\s*records|bad\s*world|record\s*store\s*day|rsd)|(?:\d{1,2}["”']?\s*(?:single|vinyl|lp|inch)))[^\])]*[\])]/gi,
       "",
     )
     .replace(/\s*-\s*(?:single|ep|deluxe edition|remastered|explicit|clean)\s*$/i, "")
@@ -1401,10 +1444,10 @@ async function queryMusicBrainzReleases(
     luceneQuery,
   )}&fmt=json&limit=${limit}`;
 
-  const retryDelays = [1350, 2400];
+  const retryDelays = [1600, 3000];
   for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
     const mbRes = await enqueueMusicBrainz(() =>
-      fetchJsonWithTimeout(mbUrl, headers, 6500),
+      fetchJsonWithTimeout(mbUrl, headers, 7000),
     );
     if (mbRes.status === 200) {
       const releases = (mbRes.data as { releases?: MusicBrainzRelease[] } | null)
@@ -1467,13 +1510,14 @@ async function lookupViaMusicBrainz(
       .map((l) => l.label?.name ?? "")
       .filter(Boolean)
       .join(" ");
-    const colorSafeInput = sanitizeLabelTextForColor(`${disamb} ${formatText} ${labels}`);
+    // Never include record label names in color detection (labels like "Cherrytree" or "Blue Note" are not vinyl colors)
+    const colorSafeInput = sanitizeLabelTextForColor(`${disamb} ${formatText}`);
     const isVinyl =
       vinylFormats.length > 0 ||
       /\b(vinyl|splatter|liquid[\s-]?fill(?:ed)?)\b/i.test(disamb);
     const isMedium = formats.some((f) => /cd|vinyl/i.test(f));
 
-    // Only inspect disambiguation + vinyl formatText + labels (never release title) so title words like "Liquid" don't false-trigger
+    // Only inspect disambiguation + vinyl formatText (never release title or record label) so words like "Liquid" or "Cherrytree" don't false-trigger
     const pressing = isVinyl ? detectSpecialPressing(colorSafeInput) : null;
     const isBlack = isVinyl && !pressing && isBlackOnlyPressing(disamb);
 
@@ -1500,9 +1544,10 @@ async function lookupViaMusicBrainz(
   let scoredReleases = releases.map(scoreRelease).sort((a, b) => b.priority - a.priority);
   const topTierAfterAlbum = scoredReleases[0]?.pressing?.pressingType ?? null;
 
-  // If album had no special/colored pressing and track title differs, also check the single release
+  // If album had no liquid/splatter pressing and track title differs, also check the single release
   if (
-    !topTierAfterAlbum &&
+    topTierAfterAlbum !== "liquid" &&
+    topTierAfterAlbum !== "splatter" &&
     cleanTitle &&
     cleanTitle.toLowerCase() !== releaseTarget.toLowerCase()
   ) {
@@ -1900,34 +1945,69 @@ async function lookupViaSpecialtyVaults(
     }),
   );
 
-  // Also query by artist only if combined artist+title search returned nothing (e.g. punctuation mismatch)
-  const totalProducts = responses.reduce((sum, r) => sum + r.products.length, 0);
-  if (totalProducts === 0 && artistTarget) {
-    const artistResponses = await Promise.all(
-      vaultHosts.map(async (vault) => {
-        const url = `https://${vault.host}/search/suggest.json?q=${encodeURIComponent(
-          artistTarget,
-        )}&resources[type]=product&resources[limit]=10`;
-        const res = await fetchJsonWithTimeout(
-          url,
-          {
-            "User-Agent": MB_USER_AGENT,
-            Accept: "application/json",
-          },
-          4500,
-        );
-        const products = (
-          res.data as {
-            resources?: { results?: { products?: ShopifySuggestProduct[] } };
-          } | null
-        )?.resources?.results?.products;
-        return {
-          vault,
-          products: Array.isArray(products) ? products : [],
-        };
-      }),
-    );
-    responses.push(...artistResponses);
+  const matchingProductExists = (items: Array<{ vault: { host: string; vendorLabel: string }; products: ShopifySuggestProduct[] }>) => {
+    const normExpArtist = normalizeComparableText(artistTarget).replace(/\*/g, "");
+    const escArtist = normExpArtist.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    for (const { products } of items) {
+      for (const product of products) {
+        const rawTitle = cleanReleaseTarget(product.title ?? "");
+        if (!rawTitle) continue;
+        const { artistPart, releasePart } = splitDiscogsSearchTitle(rawTitle);
+        const bodyLead = stripHtmlTags(product.body ?? "").slice(0, 260);
+        const normBodyLead = normalizeComparableText(bodyLead).replace(/\*/g, "");
+        const artistMatched = artistPart
+          ? artistsRoughlyMatch(artistTarget, artistPart)
+          : Boolean(
+              normExpArtist &&
+                new RegExp(`(?:^|\\s)${escArtist}(?:\\s|$)`).test(normBodyLead),
+            );
+        if (!artistMatched) continue;
+        const releaseCandidate = artistPart ? releasePart : rawTitle;
+        const titleMatched =
+          (cleanAlbum && strictTitleMatch(cleanAlbum, releaseCandidate)) ||
+          (cleanTitle && strictTitleMatch(cleanTitle, releaseCandidate));
+        if (titleMatched) return true;
+      }
+    }
+    return false;
+  };
+
+  // Also query by artist only (and single title if different from album) when no matching release was found yet
+  if (!matchingProductExists(responses) && (artistTarget || (cleanTitle && cleanTitle !== cleanAlbum))) {
+    const extraQueries = [
+      ...(cleanTitle && cleanTitle.toLowerCase() !== releaseTarget.toLowerCase()
+        ? [`${artistTarget} ${cleanTitle}`.trim()]
+        : []),
+      ...(artistTarget ? [artistTarget] : []),
+    ];
+    for (const extraQuery of extraQueries) {
+      const artistResponses = await Promise.all(
+        vaultHosts.map(async (vault) => {
+          const url = `https://${vault.host}/search/suggest.json?q=${encodeURIComponent(
+            extraQuery,
+          )}&resources[type]=product&resources[limit]=10`;
+          const res = await fetchJsonWithTimeout(
+            url,
+            {
+              "User-Agent": MB_USER_AGENT,
+              Accept: "application/json",
+            },
+            4500,
+          );
+          const products = (
+            res.data as {
+              resources?: { results?: { products?: ShopifySuggestProduct[] } };
+            } | null
+          )?.resources?.results?.products;
+          return {
+            vault,
+            products: Array.isArray(products) ? products : [],
+          };
+        }),
+      );
+      responses.push(...artistResponses);
+      if (matchingProductExists(responses)) break;
+    }
   }
 
   let bestPressing: ParsedPressing | null = null;
@@ -1935,6 +2015,7 @@ async function lookupViaSpecialtyVaults(
   let bestArt: string | null = null;
   let bestFormat: string | null = null;
   const vaultVariants: PressingVariant[] = [];
+  const seenVaultKeys = new Set<string>();
   let vIdx = 0;
 
   const normExpectedArtist = normalizeComparableText(artistTarget).replace(/\*/g, "");
@@ -1943,6 +2024,9 @@ async function lookupViaSpecialtyVaults(
     for (const product of products) {
       const rawTitle = cleanReleaseTarget(product.title ?? "");
       if (!rawTitle) continue;
+      const dedupeKey = `${vault.host}|${(product.url ?? product.title ?? "").toLowerCase()}`;
+      if (seenVaultKeys.has(dedupeKey)) continue;
+      seenVaultKeys.add(dedupeKey);
 
       const { artistPart, releasePart } = splitDiscogsSearchTitle(rawTitle);
       const bodyText = stripHtmlTags(product.body ?? "");
@@ -1973,7 +2057,10 @@ async function lookupViaSpecialtyVaults(
       for (const phrase of [artistTarget, cleanAlbum, cleanTitle, rawTitle]) {
         if (!phrase) continue;
         pressingSpec = pressingSpec.replace(
-          new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
+          new RegExp(
+            `${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\s*-?\\s*(?:filled|liquid))`,
+            "gi",
+          ),
           " ",
         );
       }

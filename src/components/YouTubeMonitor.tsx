@@ -3,6 +3,7 @@ import React, {
   useEffect,
   useImperativeHandle,
   useRef,
+  useState,
 } from "react";
 import { createPortal } from "react-dom";
 
@@ -184,6 +185,7 @@ interface YouTubeMonitorProps {
 const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
   function YouTubeMonitor(
     {
+      active,
       onPlaying,
       onPaused,
       onEnded,
@@ -191,6 +193,7 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
     },
     ref,
   ) {
+    const [usingDesktopWatch, setUsingDesktopWatch] = useState(false);
     const hostRef = useRef<HTMLDivElement | null>(null);
     const playerRef = useRef<YTPlayerInstance | null>(null);
     const readyRef = useRef(false);
@@ -467,11 +470,13 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
           }
         } else if (evt.state === "ended") {
           modeRef.current = "iframe";
+          setUsingDesktopWatch(false);
           watchActiveVideoIdRef.current = null;
           watchStateRef.current = null;
           callbacksRef.current.onEnded?.();
         } else if (evt.state === "error") {
           modeRef.current = "iframe";
+          setUsingDesktopWatch(false);
           watchActiveVideoIdRef.current = null;
           watchStateRef.current = null;
           callbacksRef.current.onError?.(150);
@@ -497,6 +502,7 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
             // Ignore
           }
           modeRef.current = "desktop-watch";
+          setUsingDesktopWatch(true);
           watchActiveVideoIdRef.current = nextVideoId;
           watchTimeRef.current = 0;
           watchDurationRef.current = 0;
@@ -511,6 +517,7 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
               watchActiveVideoIdRef.current === nextVideoId
             ) {
               modeRef.current = "iframe";
+              setUsingDesktopWatch(false);
               watchActiveVideoIdRef.current = null;
               callbacksRef.current.onError?.(150);
             }
@@ -523,6 +530,7 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
           cuedRetryCountRef.current = 0;
           if (modeRef.current === "desktop-watch") {
             modeRef.current = "iframe";
+            setUsingDesktopWatch(false);
             watchActiveVideoIdRef.current = null;
             watchStateRef.current = null;
             void getDesktopWatchBridge()?.stop();
@@ -576,6 +584,7 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
           clearWatchdog();
           if (modeRef.current === "desktop-watch") {
             modeRef.current = "iframe";
+            setUsingDesktopWatch(false);
             watchActiveVideoIdRef.current = null;
             watchStateRef.current = null;
             watchTimeRef.current = 0;
@@ -663,11 +672,16 @@ const YouTubeMonitor = forwardRef<YouTubePlayerHandle, YouTubeMonitorProps>(
       [],
     );
 
-    // Portal a >=200x200 painted, >=0.015-alpha container above fullscreen modals so Chromium never culls or pauses the YouTube iframe
+    // Only expose the 240x200 composited iframe layer while web iframe playback is active
+    const keepIframeVisibleForChromium = active && !usingDesktopWatch;
     const monitorNode = (
       <div
         aria-hidden="true"
-        className="fixed bottom-0 right-0 w-[240px] h-[200px] opacity-[0.015] pointer-events-none select-none overflow-hidden z-[80]"
+        className={
+          keepIframeVisibleForChromium
+            ? "fixed bottom-0 right-0 w-[240px] h-[200px] opacity-[0.015] pointer-events-none select-none overflow-hidden z-[80]"
+            : "fixed bottom-0 right-0 w-px h-px opacity-0 pointer-events-none select-none overflow-hidden -z-10"
+        }
       >
         <div ref={hostRef} className="w-full h-full pointer-events-none" />
       </div>
