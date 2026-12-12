@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 echo ============================================
-echo   POP Studio - Windows .EXE Builder
+echo   AIRROOM - Windows .EXE Builder
 echo ============================================
 echo.
 
@@ -31,7 +31,7 @@ if not exist node_modules\.bin\electron-builder.cmd (
   )
 )
 
-echo Building POP Studio desktop bundle and Windows .EXE...
+echo Building AIRROOM desktop bundle and Windows .EXE...
 call npm run build:exe
 if errorlevel 1 (
   echo [ERROR] EXE build failed.

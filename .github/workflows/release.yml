@@ -43,7 +43,7 @@ jobs:
       - name: Verify .exe artifacts
         shell: pwsh
         run: |
-          $exes = Get-ChildItem -Path release -Filter "POP-Studio-*.exe"
+          $exes = Get-ChildItem -Path release -Filter "AIRROOM-*.exe"
           if (-not $exes -or $exes.Count -eq 0) {
             throw "No .exe files were generated in release/"
           }
@@ -53,7 +53,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-installers
-          path: release/POP-Studio-*.exe
+          path: release/AIRROOM-*.exe
 
   build-android:
     name: Build Android App (.apk)
@@ -129,18 +129,18 @@ jobs:
               -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
               -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
-            cp app/build/outputs/apk/release/app-release.apk "../release/POP-Studio-${VERSION}-Android.apk"
+            cp app/build/outputs/apk/release/app-release.apk "../release/AIRROOM-${VERSION}-Android.apk"
           else
             run_gradle assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "../release/POP-Studio-${VERSION}-Android.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "../release/AIRROOM-${VERSION}-Android.apk"
           fi
-          ls -lh ../release/POP-Studio-*-Android.apk
+          ls -lh ../release/AIRROOM-*-Android.apk
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: release/POP-Studio-*-Android.apk
+          path: release/AIRROOM-*-Android.apk
 
   publish-release:
     name: Publish GitHub Release
@@ -158,10 +158,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          name: POP Studio ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          name: AIRROOM ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           generate_release_notes: true
           draft: false
           prerelease: false
           files: |
-            release-bundle/POP-Studio-*.exe
-            release-bundle/POP-Studio-*-Android.apk
+            release-bundle/AIRROOM-*.exe
+            release-bundle/AIRROOM-*-Android.apk
